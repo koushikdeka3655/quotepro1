@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f1f38" />
+  <meta name="description" content="QuotePro — Business Quotation Management Suite" />
+  <title>QuotePro — Quotation Management</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+</head>
+<body>
+  <div class="backdrop" id="sidebarBackdrop" onclick="toggleSidebar(false)"></div>
+
+  <div class="shell">
+    <aside class="aside" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark" id="brandIconText">Q</div>
+        <div>
+          <h1 id="brandTitleText">QuotePro</h1>
+          <span id="brandSubText">Business Quotation Suite</span>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-view="dashboard" onclick="switchView('dashboard')">Dashboard</button>
+        <button class="nav-btn" data-view="generator" onclick="openNewQuotation()">Create Quotation</button>
+        <button class="nav-btn" data-view="quotations" onclick="switchView('quotations')">All Quotations</button>
+        <button class="nav-btn" data-view="customers" onclick="switchView('customers')">Customers</button>
+        <button class="nav-btn" data-view="settings" onclick="switchView('settings')">Formats, Header &amp; Sync</button>
+      </nav>
+
+      <div class="aside-foot">
+        <div class="sync-pill" id="syncStatusPill" onclick="forceCloudSync()">○ Connecting...</div>
+        <div class="aside-foot-row">
+          <span>quote-pro-a5458</span>
+          <button class="btn btn-outline btn-sm" style="padding:2px 7px; font-size:11px; background:rgba(255,255,255,.12); color:#fff; border-color:rgba(255,255,255,.2);" onclick="forceCloudSync()">Sync Now</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="burger" type="button" aria-label="Toggle navigation" onclick="toggleSidebar()">☰</button>
+          <h2 class="page-title" id="topbarTitle">Dashboard</h2>
+        </div>
+        <div class="topbar-right">
+          <button class="btn btn-outline btn-sm" id="topSyncBadge" onclick="forceCloudSync()" style="font-size:11.5px;">Sync...</button>
+          <button class="btn btn-outline btn-sm hide-mob" onclick="openFormatImporter()">+ Import Format</button>
+          <button class="btn btn-primary btn-sm" onclick="openNewQuotation()">+ New Quote</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <section id="view-dashboard" class="view-section active">
+          <div class="stats" id="dashboardStats"></div>
+          <div class="dash-grid">
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title">Monthly Pipeline</span>
+                <span style="font-size:12px; color:var(--muted);">Last 6 Months</span>
+              </div>
+              <canvas id="monthlyChart" height="190"></canvas>
+            </div>
+            <div class="card">
+              <div class="card-head"><span class="card-title">Status Breakdown</span></div>
+              <div id="statusOverview"></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">Recent Quotations</span>
+              <button class="btn btn-outline btn-sm" onclick="switchView('quotations')">View All</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table mobile-cards">
+                <thead>
+                  <tr>
+                    <th>Quotation #</th><th>Date</th><th>Customer</th><th>Format</th><th>Grand Total</th><th>Status</th><th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="recentQuotationsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-generator" class="view-section">
+          <form id="quotationForm" onsubmit="saveQuotation(event)">
+            <input type="hidden" id="qEditId" />
+
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title" id="generatorFormTitle">New Quotation</span>
+                <button type="button" class="btn btn-outline btn-sm" onclick="switchView('quotations')">Cancel</button>
+              </div>
+              <div class="grid-3">
+                <div class="field">
+                  <label>Quotation Format *</label>
+                  <div class="inline-row">
+                    <select id="qFormat" onchange="onGeneratorFormatChange()"></select>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="openFormatImporter()">+ Import</button>
+                  </div>
+                </div>
+                <div class="field"><label>Quotation Number *</label><input type="text" id="qNumber" required placeholder="QT-2026-0001" /></div>
+                <div class="field"><label>Date *</label><input type="date" id="qDate" required /></div>
+                <div class="field">
+                  <label>Customer *</label>
+                  <div class="inline-row">
+                    <select id="qCustomerId" required></select>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="openCustomerModal()">+ New</button>
+                  </div>
+                </div>
+                <div class="field"><label>Valid Until</label><input type="date" id="qValidUntil" /></div>
+                <div class="field"><label>Ref. No.</label><input type="text" id="qReference" placeholder="Optional..." /></div>
+                <div class="field">
+                  <label>Status</label>
+                  <select id="qStatus"><option>Draft</option><option>Pending</option><option>Sent</option><option>Accepted</option><option>Rejected</option></select>
+                </div>
+                <div class="field">
+                  <label>GST Mode</label>
+                  <select id="qTaxMode" onchange="recalculateQuotation()"><option value="exclusive">GST Exclusive (Basic + GST)</option><option value="inclusive">GST Inclusive</option></select>
+                </div>
+                <div class="field">
+                  <label>Supply Type</label>
+                  <select id="qSupplyType" onchange="recalculateQuotation()"><option value="intra">Intra-State (CGST+SGST)</option><option value="inter">Inter-State (IGST)</option></select>
+                </div>
+                <div class="field span-2"><label>Subject</label><input type="text" id="qSubject" /></div>
+                <div class="field"><label>Section Heading (Format 2)</label><input type="text" id="qSectionHeading" /></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title">Page 1 Header &amp; Footer</span>
+                <div class="head-actions">
+                  <select id="qPresetSelect" class="w-auto" style="padding:5px 8px; font-size:13px;" onchange="applyCompanyPresetToGenerator(this.value)">
+                    <option value="">-- Load Preset --</option>
+                    <option value="fitness_first">Fitness First</option>
+                    <option value="lifestyle">Life Style Fitness Co.</option>
+                    <option value="ss_enterprises">M/s. S. S. Enterprises</option>
+                  </select>
+                  <button type="button" class="btn btn-outline btn-sm" onclick="loadDefaultHeaderIntoQuotation()">Reset Default</button>
+                </div>
+              </div>
+              <div class="grid-3">
+                <div class="field"><label>Header Title</label><input type="text" id="qHdrTitle" /></div>
+                <div class="field"><label>Subtitle / Blue Bar</label><input type="text" id="qHdrCert" /></div>
+                <div class="field"><label>GSTIN</label><input type="text" id="qHdrGstin" /></div>
+                <div class="field full"><label>Tagline / Address</label><input type="text" id="qHdrTagline" /></div>
+                <div class="field"><label>Phone</label><input type="text" id="qHdrPhone" /></div>
+                <div class="field"><label>Email</label><input type="email" id="qHdrEmail" /></div>
+                <div class="field"><label>Website / Extra Addr</label><input type="text" id="qHdrAddrWeb" /></div>
+                <div class="field full" style="background:#f8fafc; border:1px dashed #94a3b8; padding:10px; border-radius:8px;">
+                  <label>Page 1 Header Banner Image</label>
+                  <div class="inline-row">
+                    <input type="file" accept="image/*" onchange="handleCompressedImage(this,'qHdrImgData','qHdrPreview',false,900,'qHdrNoBanner')" />
+                    <button type="button" class="btn btn-outline btn-sm" onclick="clearImage('qHdrImgData','qHdrPreview',false,'qHdrNoBanner')">Clear</button>
+                  </div>
+                  <input type="hidden" id="qHdrImgData" />
+                  <input type="hidden" id="qHdrNoBanner" value="0" />
+                  <img id="qHdrPreview" style="max-height:65px; margin-top:6px; display:none; object-fit:contain;" />
+                </div>
+                <div class="field">
+                  <label>Page 1 Footer Image</label>
+                  <div class="inline-row">
+                    <input type="file" accept="image/*" onchange="handleCompressedImage(this,'qFtrImgData','qFtrPreview',false,900,'qFtrNoFooter')" />
+                    <button type="button" class="btn btn-outline btn-sm" onclick="clearImage('qFtrImgData','qFtrPreview',false,'qFtrNoFooter')">Clear</button>
+                  </div>
+                  <input type="hidden" id="qFtrImgData" />
+                  <input type="hidden" id="qFtrNoFooter" value="0" />
+                  <img id="qFtrPreview" style="max-height:48px; margin-top:4px; display:none; object-fit:contain;" />
+                </div>
+                <div class="field span-2"><label>Page 1 Footer Text</label><input type="text" id="qFtrText" /></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><span class="card-title">Cover Paragraph &amp; Highlights</span></div>
+              <div class="grid-2">
+                <div class="field"><label>Cover Letter / Intro</label><textarea id="qCoverIntro" rows="4"></textarea></div>
+                <div class="field"><label>"Why Us" Bullet Points</label><textarea id="qWhyUs" rows="4"></textarea></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title">Products &amp; Pricing</span>
+                <div class="head-actions">
+                  <select id="qPhotoSize" class="w-auto" style="padding:5px 9px; font-size:13px;">
+                    <option value="180">Photo: Small (180px)</option>
+                    <option value="220" selected>Photo: Normal (220px)</option>
+                    <option value="280">Photo: Large (280px)</option>
+                    <option value="340">Photo: XL (340px)</option>
+                    <option value="410">Photo: XXL (410px)</option>
+                    <option value="480">Photo: Full (480px)</option>
+                  </select>
+                  <button type="button" class="btn btn-primary btn-sm" onclick="addItemRow()">+ Add Product</button>
+                </div>
+              </div>
+
+              <div class="sync-bar">
+                <div>
+                  <strong style="color:var(--teal);">Sync Products &amp; Price (No Photos)</strong>
+                  <div style="font-size:12px; color:#115e59;">Copy items from an existing quote with % markup</div>
+                </div>
+                <div class="sync-ctrl">
+                  <select id="genSyncSource" class="w-sync" style="padding:5px 8px; font-size:13px;"></select>
+                  <div class="inline-row" style="width:auto;">
+                    <span>+</span>
+                    <input type="number" id="genSyncPct" value="0" step="0.5" style="width:70px; padding:5px 7px;" />
+                    <span>%</span>
+                    <label style="display:flex; align-items:center; gap:4px; margin-left:4px;"><input type="checkbox" id="genSyncRound" checked /> Round ₹</label>
+                  </div>
+                  <button type="button" class="btn btn-sync btn-sm" onclick="syncProductsIntoGenerator()">Sync Now</button>
+                </div>
+              </div>
+
+              <div id="itemsContainer"></div>
+
+              <div class="grid-2" style="margin-top:14px; align-items:start;">
+                <div>
+                  <div class="grid-2" style="margin-bottom:10px;">
+                    <div class="field"><label>Shipping (₹)</label><input type="number" id="qShipping" value="0" min="0" step="0.01" oninput="recalculateQuotation()" /></div>
+                    <div class="field"><label>Additional Charges (₹)</label><input type="number" id="qAdditional" value="0" min="0" step="0.01" oninput="recalculateQuotation()" /></div>
+                  </div>
+                  <div class="field" style="margin-bottom:10px;"><label>Terms &amp; Conditions (one per line)</label><textarea id="qTerms" rows="4"></textarea></div>
+                  <div class="field"><label>Closing Note</label><textarea id="qNotes" rows="2"></textarea></div>
+                </div>
+                <div class="totals-box">
+                  <div class="tot-row"><span>Basic Taxable:</span><strong id="calcTaxable">₹0.00</strong></div>
+                  <div class="tot-row"><span>Discount:</span><strong id="calcDiscount">-₹0.00</strong></div>
+                  <div class="tot-row" id="rowCGST"><span>CGST:</span><strong id="calcCGST">₹0.00</strong></div>
+                  <div class="tot-row" id="rowSGST"><span>SGST:</span><strong id="calcSGST">₹0.00</strong></div>
+                  <div class="tot-row" id="rowIGST" style="display:none;"><span>IGST:</span><strong id="calcIGST">₹0.00</strong></div>
+                  <div class="tot-row"><span>Total GST:</span><strong id="calcTotalGst">₹0.00</strong></div>
+                  <div class="tot-row"><span>Shipping &amp; Extra:</span><strong id="calcExtras">₹0.00</strong></div>
+                  <div class="tot-row grand"><span>Grand Total:</span><span id="calcGrandTotal">₹0.00</span></div>
+                  <div style="font-size:11.5px; color:var(--brand); margin-top:7px; font-weight:700;" id="calcWords">ZERO RUPEES ONLY</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="head-actions" style="justify-content:flex-end;">
+              <button type="button" class="btn btn-outline" onclick="saveAsDraft()">Save as Draft</button>
+              <button type="submit" class="btn btn-primary">Save &amp; Preview</button>
+            </div>
+          </form>
+        </section>
+
+        <section id="view-quotations" class="view-section">
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">All Quotations</span>
+              <div class="head-actions">
+                <input type="text" id="quotationSearch" class="w-search" placeholder="Search # or customer..." oninput="renderQuotationsTable()" />
+                <select id="quotationStatusFilter" class="w-filter" onchange="renderQuotationsTable()">
+                  <option value="">All Status</option><option>Draft</option><option>Pending</option><option>Sent</option><option>Accepted</option><option>Rejected</option>
+                </select>
+                <button class="btn btn-primary btn-sm" onclick="openNewQuotation()">+ New Quote</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table mobile-cards">
+                <thead>
+                  <tr><th>Quotation #</th><th>Date</th><th>Customer</th><th>Format</th><th>Amount</th><th>Status</th><th>Actions</th></tr>
+                </thead>
+                <tbody id="allQuotationsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-preview" class="view-section">
+          <div class="prev-toolbar no-print">
+            <div class="inline-row" style="width:auto;">
+              <button class="btn btn-outline btn-sm" onclick="switchView('quotations')">← Back</button>
+              <strong id="previewHeading" style="font-size:13.5px;">Preview</strong>
+            </div>
+            <div class="prev-ctrls">
+              <select id="previewFormatSelect" class="w-auto" style="padding:5px 8px; font-size:12.5px; font-weight:700;" onchange="changePreviewFormat(this.value)"></select>
+              <button class="btn btn-outline btn-sm" onclick="openFormatImporter()">+ Import Format</button>
+              <select id="previewPhotoSize" class="w-auto" style="padding:5px 8px; font-size:12.5px; font-weight:700;" onchange="changePreviewPhotoSize(this.value)">
+                <option value="180">Photo: Small (180px)</option>
+                <option value="220">Photo: Normal (220px)</option>
+                <option value="280">Photo: Large (280px)</option>
+                <option value="340">Photo: XL (340px)</option>
+                <option value="410">Photo: XXL (410px)</option>
+                <option value="480">Photo: Full (480px)</option>
+              </select>
+              <button class="btn btn-sync btn-sm" onclick="openMultiSyncModal(activePreviewId)">Sync +10/+13%</button>
+              <button class="btn btn-outline btn-sm" onclick="openQuickHeaderModal()">Header &amp; Footer</button>
+              <button class="btn btn-outline btn-sm" onclick="shareQuotation()">Share</button>
+              <button class="btn btn-word btn-sm" onclick="downloadWordDocx(activePreviewId)">Word (.docx)</button>
+              <button class="btn btn-accent btn-sm" onclick="printQuotationClean()">Print / PDF</button>
+              <label style="color:#fff; font-size:12px; display:flex; align-items:center; gap:4px;"><input type="checkbox" id="toggleBW" onchange="toggleBWMode()" /> B&amp;W</label>
+              <label style="color:#fff; font-size:12px; display:flex; align-items:center; gap:4px;"><input type="checkbox" id="toggleRepeatHdr" onchange="renderActivePreview()" /> Header P2</label>
+              <label style="color:#fff; font-size:12px; display:flex; align-items:center; gap:4px;"><input type="checkbox" id="toggleTaxBox" onchange="renderActivePreview()" /> GST Box</label>
+            </div>
+          </div>
+          <div class="prev-stage" id="previewStage"><div id="previewContainer" class="a4-wrap"></div></div>
+        </section>
+
+        <section id="view-customers" class="view-section">
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">Customers</span>
+              <div class="head-actions">
+                <input type="text" id="customerSearch" class="w-search" placeholder="Search customers..." oninput="renderCustomersTable()" />
+                <button class="btn btn-primary btn-sm" onclick="openCustomerModal()">+ Add Customer</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table mobile-cards">
+                <thead>
+                  <tr><th>Name</th><th>Company</th><th>Address</th><th>GSTIN</th><th>Phone</th><th>Email</th><th>Actions</th></tr>
+                </thead>
+                <tbody id="customersTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="view-settings" class="view-section">
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">Imported &amp; Custom Formats</span>
+              <button type="button" class="btn btn-primary btn-sm" onclick="openFormatImporter()">+ Import PDF / Word / HTML / Build</button>
+            </div>
+            <div id="customFormatsList"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">Live Cloud Sync &amp; Backup</span>
+              <button type="button" class="btn btn-sync btn-sm" onclick="forceCloudSync()">Force Sync Now</button>
+            </div>
+            <div class="head-actions" style="justify-content:space-between; width:100%;">
+              <div id="syncDiagText" style="font-size:12.5px; color:var(--slate);">Checking Firestore connection...</div>
+              <div class="head-actions">
+                <button type="button" class="btn btn-outline btn-sm" onclick="exportFullBackup()">Export Backup (.json)</button>
+                <label class="btn btn-outline btn-sm" style="margin:0; cursor:pointer;">Import Backup (.json)<input type="file" accept=".json" style="display:none;" onchange="importFullBackup(this)" /></label>
+              </div>
+            </div>
+          </div>
+
+          <form id="settingsForm" onsubmit="saveSettings(event)">
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title">Presets &amp; Defaults</span>
+                <div class="head-actions">
+                  <select id="settingsPresetPicker" class="w-auto" onchange="applyPresetToSettings(this.value)">
+                    <option value="">-- Load Preset --</option>
+                    <option value="fitness_first">Fitness First</option>
+                    <option value="lifestyle">Life Style Fitness Co.</option>
+                    <option value="ss_enterprises">M/s. S. S. Enterprises</option>
+                  </select>
+                  <button type="button" class="btn btn-danger btn-sm" onclick="resetDemoData()">Reset Demo</button>
+                </div>
+              </div>
+              <div class="grid-3">
+                <div class="field"><label>Default Format</label><select id="setDefaultFormat"></select></div>
+                <div class="field"><label>App Name</label><input type="text" id="setAppName" /></div>
+                <div class="field"><label>Signatory Title</label><input type="text" id="setSignatoryLabel" /></div>
+                <div class="field">
+                  <label>Default Photo Size</label>
+                  <select id="setProductPhotoSize">
+                    <option value="180">Small (180px)</option><option value="220">Normal (220px)</option><option value="280">Large (280px)</option><option value="340">XL (340px)</option><option value="410">XXL (410px)</option><option value="480">Full (480px)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><span class="card-title">Header Designer</span></div>
+              <div class="grid-3">
+                <div class="field"><label>Company Title *</label><input type="text" id="setCompanyName" required oninput="updateSettingsHeaderPreview()" /></div>
+                <div class="field"><label>Certification</label><input type="text" id="setCertification" oninput="updateSettingsHeaderPreview()" /></div>
+                <div class="field"><label>GSTIN</label><input type="text" id="setGstin" oninput="updateSettingsHeaderPreview()" /></div>
+                <div class="field full"><label>Tagline / Description</label><input type="text" id="setTagline" oninput="updateSettingsHeaderPreview()" /></div>
+                <div class="field"><label>Phone</label><input type="text" id="setPhone" oninput="updateSettingsHeaderPreview()" /></div>
+                <div class="field"><label>Email</label><input type="email" id="setEmail" oninput="updateSettingsHeaderPreview()" /></div>
+                <div class="field"><label>Website</label><input type="text" id="setWebsite" oninput="updateSettingsHeaderPreview()" /></div>
+                <div class="field full"><label>Address</label><input type="text" id="setAddress" oninput="updateSettingsHeaderPreview()" /></div>
+                <div class="field">
+                  <label>Title Color &amp; Size</label>
+                  <div class="inline-row">
+                    <input type="color" id="setHeaderTitleColor" oninput="updateSettingsHeaderPreview()" />
+                    <input type="number" id="setHeaderTitleSize" min="20" max="64" oninput="updateSettingsHeaderPreview()" style="width:86px;" />
+                  </div>
+                </div>
+                <div class="field">
+                  <label>Info Color &amp; Align</label>
+                  <div class="inline-row">
+                    <input type="color" id="setHeaderInfoColor" oninput="updateSettingsHeaderPreview()" />
+                    <select id="setHeaderAlign" onchange="updateSettingsHeaderPreview()"><option value="left">Left</option><option value="center">Center</option></select>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>Font</label>
+                  <select id="setHeaderFont" onchange="updateSettingsHeaderPreview()">
+                    <option value="Georgia, 'Times New Roman', serif">Classic Serif</option>
+                    <option value="'Arial Black', Impact, sans-serif">Bold Sans</option>
+                    <option value="'Segoe UI', Arial, sans-serif">Corporate Sans</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Logo</label>
+                  <div class="inline-row">
+                    <input type="file" accept="image/*" onchange="handleCompressedImage(this,'setLogoData','previewLogo',true,320)" />
+                    <button type="button" class="btn btn-outline btn-sm" onclick="clearImage('setLogoData','previewLogo',true)">Clear</button>
+                  </div>
+                  <input type="hidden" id="setLogoData" />
+                  <img id="previewLogo" style="max-height:46px; margin-top:4px; display:none; object-fit:contain;" />
+                </div>
+                <div class="field">
+                  <label>Full Header Banner</label>
+                  <div class="inline-row">
+                    <input type="file" accept="image/*" onchange="handleCompressedImage(this,'setBannerData','previewBanner',true,900)" />
+                    <button type="button" class="btn btn-outline btn-sm" onclick="clearImage('setBannerData','previewBanner',true)">Clear</button>
+                  </div>
+                  <input type="hidden" id="setBannerData" />
+                  <img id="previewBanner" style="max-height:46px; margin-top:4px; display:none; object-fit:contain;" />
+                </div>
+                <div class="field"><label>Banner Height (px)</label><input type="number" id="setPage1HeaderHeight" min="40" max="260" value="145" oninput="updateSettingsHeaderPreview()" /></div>
+                <div class="field">
+                  <label>Stamp &amp; Signature</label>
+                  <div class="inline-row">
+                    <input type="file" accept="image/*" onchange="handleCompressedImage(this,'setStampData','previewStamp',false,400)" />
+                    <button type="button" class="btn btn-outline btn-sm" onclick="clearImage('setStampData','previewStamp',false)">Clear</button>
+                  </div>
+                  <input type="hidden" id="setStampData" />
+                  <img id="previewStamp" style="max-height:46px; margin-top:4px; display:none; object-fit:contain;" />
+                </div>
+                <div class="field span-2"><label>Bank Details</label><input type="text" id="setBankDetails" /></div>
+              </div>
+              <div class="preview-box" id="settingsLiveHeaderPreview"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><span class="card-title">Page 1 Footer &amp; Defaults</span></div>
+              <div class="grid-3">
+                <div class="field span-2">
+                  <label>Footer Image</label>
+                  <div class="inline-row">
+                    <input type="file" accept="image/*" onchange="handleCompressedImage(this,'setPage1FooterData','previewPage1Footer',true,900)" />
+                    <button type="button" class="btn btn-outline btn-sm" onclick="clearImage('setPage1FooterData','previewPage1Footer',true)">Clear</button>
+                  </div>
+                  <input type="hidden" id="setPage1FooterData" />
+                  <img id="previewPage1Footer" style="max-height:60px; margin-top:5px; display:none; object-fit:contain;" />
+                </div>
+                <div class="field"><label>Footer Height (px)</label><input type="number" id="setPage1FooterHeight" min="30" max="200" value="95" oninput="updateSettingsHeaderPreview()" /></div>
+                <div class="field full"><label>Footer Text</label><input type="text" id="setPage1FooterText" oninput="updateSettingsHeaderPreview()" /></div>
+              </div>
+              <div class="preview-box" id="settingsLiveFooterPreview" style="margin-bottom:12px;"></div>
+              <div class="grid-2">
+                <div class="field"><label>Default Cover Letter</label><textarea id="setDefaultCover" rows="4"></textarea></div>
+                <div class="field"><label>Default "Why Us" Points</label><textarea id="setDefaultWhy" rows="4"></textarea></div>
+                <div class="field full"><label>Default Terms</label><textarea id="setDefaultTerms" rows="3"></textarea></div>
+              </div>
+              <div style="margin-top:12px; text-align:right;"><button type="submit" class="btn btn-primary">Save Settings Live</button></div>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <nav class="mob-bar no-print">
+    <div class="mob-grid">
+      <button class="mob-btn active" data-view="dashboard" onclick="switchView('dashboard')"><span>Home</span></button>
+      <button class="mob-btn" data-view="generator" onclick="openNewQuotation()"><span>+ New</span></button>
+      <button class="mob-btn" data-view="quotations" onclick="switchView('quotations')"><span>Quotes</span></button>
+      <button class="mob-btn" data-view="customers" onclick="switchView('customers')"><span>Clients</span></button>
+      <button class="mob-btn" data-view="settings" onclick="switchView('settings')"><span>Setup</span></button>
+    </div>
+  </nav>
+
+  <div class="modal" id="customerModal">
+    <div class="modal-box">
+      <div class="card-head"><span class="card-title" id="customerModalTitle">Add Customer</span><button class="btn btn-outline btn-sm" onclick="closeCustomerModal()">✕</button></div>
+      <form id="customerForm" onsubmit="saveCustomer(event)">
+        <input type="hidden" id="custEditId" />
+        <div class="grid-2">
+          <div class="field"><label>Name *</label><input type="text" id="custName" required /></div>
+          <div class="field"><label>Company</label><input type="text" id="custCompany" /></div>
+          <div class="field full"><label>Address</label><textarea id="custAddress" rows="3"></textarea></div>
+          <div class="field"><label>GSTIN</label><input type="text" id="custGstin" /></div>
+          <div class="field"><label>Phone</label><input type="text" id="custPhone" /></div>
+          <div class="field full"><label>Email</label><input type="email" id="custEmail" /></div>
+        </div>
+        <div class="head-actions" style="justify-content:flex-end; margin-top:14px;">
+          <button type="button" class="btn btn-outline" onclick="closeCustomerModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="quickHeaderModal">
+    <div class="modal-box">
+      <div class="card-head"><span class="card-title">Edit Page 1 Header &amp; Footer</span><button class="btn btn-outline btn-sm" onclick="closeQuickHeaderModal()">✕</button></div>
+      <form onsubmit="applyQuickHeader(event)">
+        <div class="grid-2">
+          <div class="field full" style="background:#f8fafc; border:1px dashed #94a3b8; padding:10px; border-radius:8px;">
+            <label>Header Banner Image</label>
+            <div class="inline-row">
+              <input type="file" accept="image/*" onchange="handleCompressedImage(this,'qhBannerData','qhBannerPreview',false,900,'qhNoBanner')" />
+              <button type="button" class="btn btn-outline btn-sm" onclick="clearImage('qhBannerData','qhBannerPreview',false,'qhNoBanner')">Clear</button>
+            </div>
+            <input type="hidden" id="qhBannerData" /><input type="hidden" id="qhNoBanner" value="0" />
+            <img id="qhBannerPreview" style="max-height:60px; margin-top:5px; display:none; object-fit:contain;" />
+          </div>
+          <div class="field"><label>Title *</label><input type="text" id="qhTitle" required /></div>
+          <div class="field"><label>Certification</label><input type="text" id="qhCert" /></div>
+          <div class="field full"><label>Tagline</label><input type="text" id="qhTagline" /></div>
+          <div class="field"><label>GSTIN</label><input type="text" id="qhGstin" /></div>
+          <div class="field"><label>Phone</label><input type="text" id="qhPhone" /></div>
+          <div class="field"><label>Email</label><input type="email" id="qhEmail" /></div>
+          <div class="field"><label>Address / Website</label><input type="text" id="qhAddrWeb" /></div>
+          <div class="field"><label>Title Color &amp; Size</label><div class="inline-row"><input type="color" id="qhTitleColor" /><input type="number" id="qhTitleSize" min="20" max="64" style="width:86px;" /></div></div>
+          <div class="field"><label>Info Color &amp; Align</label><div class="inline-row"><input type="color" id="qhInfoColor" /><select id="qhAlign"><option value="left">Left</option><option value="center">Center</option></select></div></div>
+          <div class="field full" style="border-top:1px solid var(--line); padding-top:10px;">
+            <label>Footer Image</label>
+            <div class="inline-row">
+              <input type="file" accept="image/*" onchange="handleCompressedImage(this,'qhFooterData','qhFooterPreview',false,900,'qhNoFooter')" />
+              <button type="button" class="btn btn-outline btn-sm" onclick="clearImage('qhFooterData','qhFooterPreview',false,'qhNoFooter')">Clear</button>
+            </div>
+            <input type="hidden" id="qhFooterData" /><input type="hidden" id="qhNoFooter" value="0" />
+            <img id="qhFooterPreview" style="max-height:55px; margin-top:5px; display:none; object-fit:contain;" />
+          </div>
+          <div class="field full"><label>Footer Text</label><input type="text" id="qhFooterText" /></div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; flex-wrap:wrap; gap:8px;">
+          <label><input type="checkbox" id="qhSaveDefault" checked /> Save as default</label>
+          <div class="head-actions">
+            <button type="button" class="btn btn-outline" onclick="closeQuickHeaderModal()">Cancel</button>
+            <button type="submit" class="btn btn-primary">Apply</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="multiSyncModal">
+    <div class="modal-box">
+      <div class="card-head"><span class="card-title">Sync Products &amp; Price (No Photos)</span><button class="btn btn-outline btn-sm" onclick="closeMultiSyncModal()">✕</button></div>
+      <input type="hidden" id="msSourceId" />
+      <p style="font-size:13px; margin-bottom:10px; color:var(--muted);">Source: <strong id="msSourceName" style="color:var(--ink);"></strong></p>
+      <div class="sync-opt-row">
+        <label class="sync-opt-label"><span><input type="checkbox" id="msEnable3" checked /> <strong>3. Life Style (Commercial 5-Col)</strong></span><span>+<input type="number" id="msPct3" value="10" step="0.5" style="width:68px; padding:4px;" />%</span></label>
+      </div>
+      <div class="sync-opt-row">
+        <label class="sync-opt-label"><span><input type="checkbox" id="msEnable4" checked /> <strong>4. M/s. S. S. Enterprises</strong></span><span>+<input type="number" id="msPct4" value="13" step="0.5" style="width:68px; padding:4px;" />%</span></label>
+      </div>
+      <div class="sync-opt-row">
+        <label class="sync-opt-label"><span><input type="checkbox" id="msEnable2" /> <strong>2. Life Style (MRP/Basic+GST)</strong></span><span>+<input type="number" id="msPct2" value="0" step="0.5" style="width:68px; padding:4px;" />%</span></label>
+      </div>
+      <div class="sync-opt-row" style="margin-bottom:10px;">
+        <label class="sync-opt-label"><span><input type="checkbox" id="msEnable5" /> <strong>5. Fitness First (1-Page 6-Col)</strong></span><span>+<input type="number" id="msPct5" value="0" step="0.5" style="width:68px; padding:4px;" />%</span></label>
+      </div>
+      <div style="display:flex; gap:14px; flex-wrap:wrap; margin-bottom:12px; font-size:13px;">
+        <label><input type="checkbox" id="msRound" checked /> Round ₹</label>
+        <label><input type="checkbox" id="msKeepDesc" /> Include specs</label>
+      </div>
+      <div class="head-actions" style="justify-content:flex-end;">
+        <button type="button" class="btn btn-outline" onclick="closeMultiSyncModal()">Cancel</button>
+        <button type="button" class="btn btn-sync" onclick="runMultiSync()">Generate</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="formatImportModal">
+    <div class="modal-box">
+      <div class="card-head"><span class="card-title">Import / Build Custom Quotation Format</span><button class="btn btn-outline btn-sm" onclick="closeFormatImporter()">✕</button></div>
+      <form onsubmit="saveCustomFormat(event)">
+        <input type="hidden" id="cfEditId" /><input type="hidden" id="cfMode" value="visual" />
+        <div class="tabs">
+          <button type="button" class="tab-btn active" id="tabBtnVisual" onclick="switchImportTab('visual')">1. Visual Builder (No Code)</button>
+          <button type="button" class="tab-btn" id="tabBtnHtml" onclick="switchImportTab('html')">2. HTML Template</button>
+        </div>
+        <div class="grid-2" style="margin-bottom:11px;">
+          <div class="field"><label>Format Name *</label><input type="text" id="cfName" required placeholder="e.g. Tender 6-Col Format" /></div>
+          <div class="field"><label>Import File (.pdf / .docx / .html / .json)</label><input type="file" accept=".pdf,.docx,.html,.htm,.txt,.json" onchange="importFormatFile(this)" /><div id="cfImportStatus" style="font-size:11.5px; color:var(--teal); font-weight:600;"></div></div>
+        </div>
+        <div id="cfVisualPane">
+          <div class="grid-3" style="margin-bottom:10px;">
+            <div class="field"><label>Pages</label><select id="cfPages"><option value="1">1-Page Compact</option><option value="2">2-Page (Cover+Table)</option></select></div>
+            <div class="field"><label>Header Style</label><select id="cfHdrStyle"><option value="letterhead">Letterhead</option><option value="lifestyle">Life Style (Blue Bar)</option><option value="ss">S.S. Enterprises</option></select></div>
+            <div class="field"><label>Table Border</label><select id="cfBorder"><option value="full">Full Grid</option><option value="comm">Outer Box Only</option><option value="clean">Horizontal Lines</option></select></div>
+            <div class="field"><label>Font</label><select id="cfFont"><option value="Arial,sans-serif">Arial (Sans)</option><option value="'Times New Roman',Georgia,serif">Times (Serif)</option></select></div>
+            <div class="field"><label>Accent Color</label><input type="color" id="cfColor" value="#1e3a5f" /></div>
+            <div class="field"><label>Show "To," Address</label><select id="cfShowTo"><option value="1">Yes</option><option value="0">No</option></select></div>
+          </div>
+          <label>Select Columns:</label>
+          <div style="display:flex; flex-wrap:wrap; gap:11px; padding:9px; border:1px solid var(--line); border-radius:8px; background:#f8fafc; margin-top:4px;">
+            <label><input type="checkbox" class="cf-col" value="sl" checked /> Sl</label><label><input type="checkbox" class="cf-col" value="name" checked /> Product</label><label><input type="checkbox" class="cf-col" value="specs" checked /> Specs</label><label><input type="checkbox" class="cf-col" value="photo" /> Photo</label><label><input type="checkbox" class="cf-col" value="qty" checked /> Qty</label><label><input type="checkbox" class="cf-col" value="mrp" /> MRP</label><label><input type="checkbox" class="cf-col" value="rate" checked /> Rate</label><label><input type="checkbox" class="cf-col" value="basic" /> Basic</label><label><input type="checkbox" class="cf-col" value="gst" checked /> GST</label><label><input type="checkbox" class="cf-col" value="total" checked /> Total</label>
+          </div>
+        </div>
+        <div id="cfHtmlPane" style="display:none;">
+          <div class="inline-row" style="justify-content:space-between; margin-bottom:4px;"><label>HTML Template</label><button type="button" class="btn btn-outline btn-sm" onclick="loadSampleHtmlFormat()">Load Sample HTML</button></div>
+          <div class="chips">
+            <span class="chip" onclick="insertPlaceholder('{{HEADER}}')">{{HEADER}}</span>
+            <span class="chip" onclick="insertPlaceholder('{{DATE}}')">{{DATE}}</span>
+            <span class="chip" onclick="insertPlaceholder('{{SUBJECT}}')">{{SUBJECT}}</span>
+            <span class="chip" onclick="insertPlaceholder('{{CUSTOMER_NAME}}')">{{CUSTOMER_NAME}}</span>
+            <span class="chip" onclick="insertPlaceholder('{{CUSTOMER_ADDRESS}}')">{{CUSTOMER_ADDRESS}}</span>
+            <span class="chip" onclick="insertPlaceholder('{{#ITEMS}}<tr><td>{{SL}}</td><td>{{NAME}}</td><td>{{QTY}}</td><td>{{RATE}}</td><td>{{TOTAL}}</td></tr>{{/ITEMS}}')">{{#ITEMS}}...{{/ITEMS}}</span>
+            <span class="chip" onclick="insertPlaceholder('{{GRAND_TOTAL}}')">{{GRAND_TOTAL}}</span>
+            <span class="chip" onclick="insertPlaceholder('{{AMOUNT_WORDS}}')">{{AMOUNT_WORDS}}</span>
+            <span class="chip" onclick="insertPlaceholder('{{TERMS_LIST}}')">{{TERMS_LIST}}</span>
+            <span class="chip" onclick="insertPlaceholder('{{STAMP}}')">{{STAMP}}</span>
+            <span class="chip" onclick="insertPlaceholder('{{SIGNATORY}}')">{{SIGNATORY}}</span>
+            <span class="chip" onclick="insertPlaceholder('{{FOOTER}}')">{{FOOTER}}</span>
+          </div>
+          <textarea id="cfHtml" rows="9" style="font-family:monospace; font-size:12px;" placeholder="Paste HTML format template..."></textarea>
+        </div>
+        <div class="head-actions" style="justify-content:flex-end; margin-top:12px;">
+          <button type="button" class="btn btn-outline" onclick="closeFormatImporter()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Format &amp; Sync</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="./app.js"></script>
+</body>
+</html>
