@@ -1,4 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#0f1f38"/>
-  <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="36">Q</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <rect width="48" height="48" rx="14" fill="#416EF2"/>
+  <path d="M15 10.5h12l8 8v19H15a3 3 0 0 1-3-3v-21a3 3 0 0 1 3-3Z" fill="white"/>
+  <path d="M27 10.5v8h8M18 25h14M18 30h14M18 35h9" stroke="#416EF2" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

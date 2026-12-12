@@ -1,21 +1,95 @@
-# QuotePro — Vercel-ready static site
+# QuotePro
 
-This is the current QuotePro single-page app copied from the published Blogspot source, with responsive sizing fixes for the dashboard chart and form grids. It is a static HTML site; no build step or package install is required.
+QuotePro is a quotation management workspace based on the existing QuotePro app. It keeps the quotation editor, customer records, document formats, live preview, print/PDF and Word export, image uploads, local backup, and optional Firebase sync.
 
-## Deploy with Vercel
+The new Vite shell provides React, TypeScript, React Router routes, Tailwind CSS, Lucide icons, responsive navigation, and an optional Firebase sign-in gate. The existing quotation engine is retained in `legacy-app.html` so saved data formats and business workflows continue to work.
 
-1. Put this folder in a Git repository and import that repository into Vercel, or run the Vercel CLI from this folder.
-2. Set the project root to this folder.
-3. Choose **Other** as the framework preset.
-4. Leave the build command empty and set the output directory to **.** (the project root).
-5. Deploy.
+## Requirements
 
-CLI alternative: run `vercel --prod` from this folder.
+- Node.js 20.19+ or 22.12+
+- npm
 
-## Firebase data
+## Run locally
 
-The app keeps its existing browser-side Firebase configuration and Firestore collections, so the Vercel copy connects to the same cloud data as the Blogspot version. The Firebase web configuration is public client configuration, not a server credential. Set Firestore Security Rules for the intended users before making the Vercel URL public; this app does not add sign-in or server-side access control.
+1. Open this project folder in a terminal.
+2. Install dependencies:
 
-## Local preview
+   ```sh
+   npm install
+   ```
 
-From this folder run `python -m http.server 4173`, then open `http://localhost:4173`.
+3. Start the development server:
+
+   ```sh
+   npm run dev
+   ```
+
+4. Open the local URL printed by Vite.
+
+The app uses device-local storage by default. Use the Settings screen to export a JSON backup before changing browsers or devices.
+
+## Firebase cloud sync (optional)
+
+Cloud sync is disabled until all Firebase web configuration values are provided. Create a local `.env` by copying `.env.example`, then add the web app configuration from Firebase Console:
+
+```dotenv
+VITE_FIREBASE_API_KEY=your-web-api-key
+VITE_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your-project-id
+VITE_FIREBASE_STORAGE_BUCKET=your-project.appspot.com
+VITE_FIREBASE_MESSAGING_SENDER_ID=your-sender-id
+VITE_FIREBASE_APP_ID=your-app-id
+```
+
+These `VITE_` values are browser configuration, not private server credentials. Do not add service account JSON, private keys, or admin credentials to this app. Keep `.env` out of GitHub. In Firebase Console, enable Email/Password Authentication and create the account(s) that should access the workspace. Then publish the included `firestore.rules`; they require an authenticated Firebase user for QuotePro data and deny access to other collections. The app is intended for one trusted workspace, so every signed-in account shares that workspace's records.
+
+After changing environment values, restart Vite. For Vercel, add the same six variables in **Project → Settings → Environment Variables**, then redeploy. Add them to Preview and Production as needed. If they are not configured, the app remains usable in local-only mode.
+
+To apply Firestore rules with the Firebase CLI:
+
+```sh
+npm install --global firebase-tools
+firebase login
+firebase use YOUR_FIREBASE_PROJECT_ID
+firebase deploy --only firestore:rules
+```
+
+Alternatively, paste `firestore.rules` into **Firebase Console → Firestore Database → Rules** and publish.
+
+## Type check and production build
+
+```sh
+npm run typecheck
+npm run build
+npm run preview
+```
+
+The Vite build command is `npm run build`; the deployable output is `dist`. `vercel.json` routes app paths back to `index.html` so direct navigation and refresh work.
+
+## GitHub upload
+
+1. Create an empty repository on GitHub.
+2. In this project folder, initialize Git and commit the source:
+
+   ```sh
+   git init
+   git add .
+   git commit -m "Build QuotePro Vercel app"
+   git branch -M main
+   git remote add origin https://github.com/YOUR-USER/YOUR-REPOSITORY.git
+   git push -u origin main
+   ```
+
+3. `.gitignore` excludes `node_modules`, `dist`, `.env`, and Vercel build state. All app source and deployment files are at the project root; there is no `src` subfolder.
+
+## Deploy to Vercel
+
+1. Push the repository to GitHub.
+2. In Vercel, choose **Add New → Project** and import that repository.
+3. Keep the Vite defaults or set **Framework Preset** to `Vite`, **Build Command** to `npm run build`, and **Output Directory** to `dist`.
+4. Add the optional Firebase environment variables if using cloud sync. Confirm the matching Firestore rules are published.
+5. Click **Deploy**. Vercel reads `vercel.json` for SPA routing. Test the deployed dashboard and refresh a direct route such as `/customers`.
+
+## Project files
+
+All authored files are in the project root. `dist/` and `node_modules/` are generated by Vite and npm and are excluded from GitHub.
