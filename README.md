@@ -15,7 +15,7 @@ The new Vite shell provides React, TypeScript, React Router routes, Tailwind CSS
 2. Install dependencies:
 
    ```sh
-   npm install
+   npm ci
    ```
 
 3. Start the development server:
@@ -30,7 +30,7 @@ The app uses device-local storage by default. Use the Settings screen to export 
 
 ## Firebase cloud sync (optional)
 
-Cloud sync is disabled until all Firebase web configuration values are provided. Create a local `.env` by copying `.env.example`, then add the web app configuration from Firebase Console:
+QuotePro reads Firebase web settings from Vite during the build. The standalone `app.js` file does not configure the React app. The API key, auth domain, project ID and app ID are required. If any are missing, **Formats & sync** lists the missing names and keeps backup available in local mode. For a fresh checkout, copy `.env.example` to `.env.local` and fill in the settings from your Firebase web app.
 
 ```dotenv
 VITE_FIREBASE_API_KEY=your-web-api-key
@@ -41,9 +41,14 @@ VITE_FIREBASE_MESSAGING_SENDER_ID=your-sender-id
 VITE_FIREBASE_APP_ID=your-app-id
 ```
 
-These `VITE_` values are browser configuration, not private server credentials. Do not add service account JSON, private keys, or admin credentials to this app. Keep `.env` out of GitHub. In Firebase Console, enable Email/Password Authentication and create the account(s) that should access the workspace. Then publish the included `firestore.rules`; they require an authenticated Firebase user for QuotePro data and deny access to other collections. The app is intended for one trusted workspace, so every signed-in account shares that workspace's records.
+These `VITE_` values are public web configuration. Never add service account JSON, private keys, or admin credentials. Keep local environment files out of GitHub.
 
-After changing environment values, restart Vite. For Vercel, add the same six variables in **Project → Settings → Environment Variables**, then redeploy. Add them to Preview and Production as needed. If they are not configured, the app remains usable in local-only mode.
+1. Before switching from local mode, use **Formats & sync → Export Backup (.json)** on each device with saved quotes.
+2. Enable **Authentication → Sign-in method → Email/Password** in Firebase and create your user under **Users**. An Authentication error such as `CONFIGURATION_NOT_FOUND` means the project setup needs attention before you deploy.
+3. Check the default Firestore database. Review its current rules before publishing any changes. The included rules allow every authenticated account to use the same three collections. For a private workspace, restrict access to the intended Firebase user IDs. Preserve rules for any other apps sharing the database.
+4. Restart Vite after changing local values. In Vercel, import the six variables under **Settings → Environment Variables** for **Production** and redeploy. Configure Preview separately if needed.
+5. Sign in first on the device with your original quotes. When all three cloud locations are empty, QuotePro uploads the original device data before starting live updates. If the cloud already has data, it takes precedence. The original device database remains available through **Export pre-sync backup**. Compare both exports before importing a backup, since matching IDs can overwrite existing records.
+6. **Force Sync Now** requires a server response. Check the status under **Formats & sync** if the connection fails. The button stays disabled when cloud sync is unconfigured.
 
 To apply Firestore rules with the Firebase CLI:
 
@@ -64,31 +69,15 @@ npm run build
 npm run preview
 ```
 
-The Vite build command is `npm run build`; the deployable output is `dist`. `vercel.json` routes app paths back to `index.html` so direct navigation and refresh work.
+Vite generates `dist/` during the build. The source works from a clean Git checkout without any prebuilt files.
 
-## GitHub upload
+## Update the existing GitHub and Vercel project
 
-1. Create an empty repository on GitHub.
-2. In this project folder, initialize Git and commit the source:
-
-   ```sh
-   git init
-   git add .
-   git commit -m "Build QuotePro Vercel app"
-   git branch -M main
-   git remote add origin https://github.com/YOUR-USER/YOUR-REPOSITORY.git
-   git push -u origin main
-   ```
-
-3. `.gitignore` excludes `node_modules`, `dist`, `.env`, and Vercel build state. All app source and deployment files are at the project root; there is no `src` subfolder.
-
-## Deploy to Vercel
-
-1. Push the repository to GitHub.
-2. In Vercel, choose **Add New → Project** and import that repository.
-3. Keep the Vite defaults or set **Framework Preset** to `Vite`, **Build Command** to `npm run build`, and **Output Directory** to `dist`.
-4. Add the optional Firebase environment variables if using cloud sync. Confirm the matching Firestore rules are published.
-5. Click **Deploy**. Vercel reads `vercel.json` for SPA routing. Test the deployed dashboard and refresh a direct route such as `/customers`.
+1. Export a JSON backup on the browser holding the original quotes before enabling cloud sync.
+2. Set the six Firebase variables above in **Vercel → Settings → Environment Variables → Production**. Use the separate environment file only in Vercel. Verify Firebase Email/Password sign-in and Firestore access first.
+3. Extract the source ZIP. Copy its contents directly into the repository root, keeping `package.json`, `vercel.json`, `.gitignore` and `index.html` together. Skip the ZIP itself. Commit and push the updated source files to the branch linked to Vercel.
+4. Vercel uses the Vite preset in `vercel.json`, runs `npm run build` and serves the generated `dist/`. Use the repository root as the Vercel project root. Redeploy if you changed environment variables after the build.
+5. Open `/settings` in the original browser, sign in and check **Formats & sync → Force Sync Now**.
 
 ## Project files
 

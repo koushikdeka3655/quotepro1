@@ -15,17 +15,11 @@ const STORAGE_KEY = 'quotepro_db_v1';
 const FIRESTORE_DOC_LIMIT = 850000;
 let firestoreDb = null, activePreviewId = null, lastLocalWriteTime = 0, hasSeededCloud = false, toastTimer = null;
 
-const FIREBASE_CONFIG = {
-  apiKey: 'AIzaSyCRAs4iyBAl0GqrljfXAZGJUKBo9Cr_Z9o',
-  authDomain: 'quote-pro-a5458.firebaseapp.com',
-  projectId: 'quote-pro-a5458',
-  storageBucket: 'quote-pro-a5458.firebasestorage.app',
-  messagingSenderId: '1002877614065',
-  appId: '1:1002877614065:web:aeca1736f98060ee6ab650'
-};
+// Use the web configuration provided by the host when running the standalone script.
+const FIREBASE_CONFIG = window.__QUOTE_PRO_FIREBASE_CONFIG__;
 
 try {
-  if (typeof firebase !== 'undefined') {
+  if (typeof firebase !== 'undefined' && (firebase.apps.length || FIREBASE_CONFIG)) {
     if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
     firestoreDb = firebase.firestore();
     firestoreDb.enablePersistence({ synchronizeTabs: true }).catch(() => {});

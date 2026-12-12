@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { getApp, getApps, initializeApp, type FirebaseOptions } from "firebase/app";
+import { FirebaseError, getApp, getApps, initializeApp, type FirebaseOptions } from "firebase/app";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from "firebase/auth";
 import {
   ArrowUpRight,
@@ -27,12 +27,17 @@ const firebaseConfig: FirebaseOptions = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID?.trim(),
 };
 
-const cloudEnabled = Boolean(
-  firebaseConfig.apiKey && firebaseConfig.authDomain && firebaseConfig.projectId && firebaseConfig.appId,
-);
+const missingConfig = Object.entries({
+  VITE_FIREBASE_API_KEY: firebaseConfig.apiKey,
+  VITE_FIREBASE_AUTH_DOMAIN: firebaseConfig.authDomain,
+  VITE_FIREBASE_PROJECT_ID: firebaseConfig.projectId,
+  VITE_FIREBASE_APP_ID: firebaseConfig.appId,
+}).filter(([, value]) => !value).map(([name]) => name);
+const cloudEnabled = missingConfig.length === 0;
 
 if (typeof window !== "undefined") {
   window.__QUOTE_PRO_FIREBASE_CONFIG__ = cloudEnabled ? firebaseConfig : null;
+  window.__QUOTE_PRO_FIREBASE_MISSING__ = missingConfig;
 }
 
 let firebaseAuth: Auth | null = null;
@@ -95,8 +100,17 @@ function SignInScreen() {
     setSubmitting(true);
     try {
       await signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
-    } catch {
-      setError("We couldn’t sign you in. Check your email and password, then try again.");
+    } catch (err) {
+      const code = err instanceof FirebaseError ? err.code : "";
+      if (code === "auth/configuration-not-found" || code === "auth/operation-not-allowed") {
+        setError("Enable Email/Password in Firebase Authentication for " + firebaseConfig.projectId + " and create a sign-in account.");
+      } else if (code === "auth/invalid-api-key" || code.startsWith("auth/api-key-not-valid")) {
+        setError("Check the Firebase web API key in the deployment settings and redeploy.");
+      } else if (code === "auth/network-request-failed") {
+        setError("Couldn’t reach Firebase. Check your connection and try again.");
+      } else {
+        setError("We couldn’t sign you in. Check your email and password, then try again.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -140,6 +154,7 @@ function AppShell() {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [frameReady, setFrameReady] = useState(false);
+  const [syncStatus, setSyncStatus] = useState(cloudEnabled ? "Connecting…" : "Local mode");
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(!cloudEnabled);
   const view = viewForRoute[location.pathname] ?? "dashboard";
@@ -178,7 +193,13 @@ function AppShell() {
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== frameRef.current?.contentWindow) return;
-      if (event.data?.source !== "quotepro-legacy" || event.data?.type !== "view") return;
+      if (event.data?.source !== "quotepro-legacy") return;
+      if (event.data.type === "sync" && cloudEnabled) {
+        const state = event.data.state;
+        setSyncStatus(state === "ok" ? "Cloud sync" : state === "syncing" ? "Syncing…" : "Sync error");
+        return;
+      }
+      if (event.data.type !== "view") return;
       const nextPath = routeForView[event.data.view as AppView];
       if (nextPath && nextPath !== window.location.pathname) navigate(nextPath);
     };
@@ -233,7 +254,7 @@ function AppShell() {
             <div><p className="page-eyebrow">{page.eyebrow}</p><h1>{page.title}</h1></div>
           </div>
           <div className="topbar-actions">
-            <span className={`sync-chip ${cloudEnabled ? "sync-chip-cloud" : "sync-chip-local"}`}><span className="sync-chip-dot" />{cloudEnabled ? "Cloud sync" : "Local mode"}</span>
+            <span className={`sync-chip ${syncStatus === "Cloud sync" ? "sync-chip-cloud" : "sync-chip-local"}`}><span className="sync-chip-dot" />{syncStatus}</span>
             <button type="button" className="primary-button top-create" onClick={() => navigateToView("generator")}><FilePlus2 size={16} /> <span>New quote</span></button>
             {cloudEnabled && authUser && <>
               <div className="avatar" title={authUser.email || "Signed in"}>{initials}</div>

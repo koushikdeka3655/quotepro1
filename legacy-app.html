@@ -618,12 +618,13 @@
           <div class="card">
             <div class="card-head">
               <span class="card-title">Live Cloud Sync &amp; Backup</span>
-              <button type="button" class="btn btn-sync btn-sm" onclick="forceCloudSync()">Force Sync Now</button>
+              <button type="button" class="btn btn-sync btn-sm" id="forceSyncButton" onclick="forceCloudSync()">Force Sync Now</button>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
-              <div id="syncDiagText" style="font-size:12.5px; color:var(--slate);">Checking Firestore connection...</div>
+              <div id="syncDiagText" role="status" style="font-size:12.5px; color:var(--slate); overflow-wrap:anywhere;">Checking Firestore connection...</div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button type="button" class="btn btn-outline btn-sm" onclick="exportFullBackup()">Export Backup (.json)</button>
+                <button type="button" id="deviceBackup" class="btn btn-outline btn-sm" style="display:none" onclick="exportDeviceBackup()">Export pre-sync backup</button>
                 <label class="btn btn-outline btn-sm" style="margin:0; cursor:pointer;">Import Backup (.json)<input type="file" accept=".json" style="display:none;" onchange="importFullBackup(this)" /></label>
               </div>
             </div>
@@ -924,18 +925,27 @@
     const parseSpecLines = (text) => !text ? [] : String(text).replace(/\r\n/g, '\n').replace(/\s*[•●▪➢➤✔✓]\s*/g, '\n').split('\n').map((l) => l.trim().replace(/^[-*–—>]+\s+/, '').trim()).filter(Boolean);
     const generateId = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
 
-    const STORAGE_KEY = 'quotepro_db_v1';
+    const DEVICE_KEY = 'quotepro_db_v1';
     const FIRESTORE_DOC_LIMIT = 850000;
-    let firestoreDb = null, activePreviewId = null, lastLocalWriteTime = 0, hasSeededCloud = false, toastTimer = null;
+    let firestoreDb = null, activePreviewId = null, lastLocalWriteTime = 0, toastTimer = null;
+    let syncProblem = 'Open QuotePro from the main app to use cloud sync.';
 
     const FIREBASE_CONFIG = (() => {
       try {
-        return window.parent !== window ? window.parent.__QUOTE_PRO_FIREBASE_CONFIG__ || null : null;
+        if (window.parent === window) return null;
+        const missing = window.parent.__QUOTE_PRO_FIREBASE_MISSING__ || [];
+        if (missing.length) {
+          syncProblem = 'Saved on this device. Set ' + missing.join(', ') + ' in Vercel Production and redeploy to enable cloud sync.';
+        }
+        return window.parent.__QUOTE_PRO_FIREBASE_CONFIG__ || null;
       } catch { return null; }
     })();
 
     try {
-      if (typeof firebase !== 'undefined' && FIREBASE_CONFIG?.apiKey && FIREBASE_CONFIG?.projectId) {
+      if (FIREBASE_CONFIG) {
+        syncProblem = 'Firebase scripts did not load. Check your connection and reload QuotePro.';
+        if (typeof firebase === 'undefined' || !firebase.auth || !firebase.firestore) throw new Error(syncProblem);
+        syncProblem = 'Firebase could not start. Check the web app settings and reload QuotePro.';
         if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
         firestoreDb = firebase.firestore();
         firestoreDb.enablePersistence({ synchronizeTabs: true }).catch(() => {});
@@ -943,6 +953,9 @@
     } catch (err) {
       console.warn('Firebase init skipped:', err);
     }
+
+    // Keep the original device database intact when opening a cloud workspace.
+    const STORAGE_KEY = FIREBASE_CONFIG ? DEVICE_KEY + ':' + FIREBASE_CONFIG.projectId : DEVICE_KEY;
 
     const BASE_FORMATS = {
       fitness_first: '1. Fitness First (Photo+Red)',
@@ -1016,15 +1029,21 @@
       };
     }
 
+    let canSeedCloud = false;
     function loadLocalDatabase() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const original = localStorage.getItem(DEVICE_KEY);
+        if (FIREBASE_CONFIG && original) byId('deviceBackup').style.display = '';
+        const workspace = localStorage.getItem(STORAGE_KEY);
+        const raw = workspace ?? original;
         if (!raw) {
-          const initial = createDefaultDatabase();
+          // A fresh browser must not populate an empty workspace with sample quotes.
+          const initial = FIREBASE_CONFIG ? { settings: createDefaultSettings(), customers: [], quotations: [] } : createDefaultDatabase();
           localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
           return initial;
         }
         const parsed = JSON.parse(raw);
+        canSeedCloud = Boolean(FIREBASE_CONFIG && !workspace && original && parsed?.settings && Array.isArray(parsed.quotations));
         return { settings: { ...createDefaultSettings(), ...(parsed.settings || {}) }, customers: Array.isArray(parsed.customers) ? parsed.customers : [], quotations: Array.isArray(parsed.quotations) ? parsed.quotations : [] };
       } catch {
         return createDefaultDatabase();
@@ -1068,6 +1087,9 @@
     }
 
     function updateSyncStatus(state, text, diagnostic = '') {
+      if (window.parent !== window) {
+        window.parent.postMessage({ source: 'quotepro-legacy', type: 'sync', state }, window.location.origin);
+      }
       const label = `${state === 'ok' ? '● ' : '○ '}${text || { ok: 'Live Sync', syncing: 'Syncing...', error: 'Sync Error' }[state] || 'Offline'}`;
       ['syncStatusPill', 'topSyncBadge'].forEach((id) => { const el = byId(id); if (el) el.textContent = label; });
       if (diagnostic && byId('syncDiagText')) byId('syncDiagText').textContent = diagnostic;
@@ -1118,8 +1140,14 @@
 
     function handleFirestoreError(err) {
       const code = err?.code || 'error';
-      updateSyncStatus('error', code === 'permission-denied' ? 'Rules Error' : 'Sync Error', code === 'permission-denied' ? 'Firestore Rules Denied (Update rules in Firebase Console)' : `Cloud Error (${code})`);
-      if (code === 'permission-denied') showToast('Firebase Permission Denied! Update Firestore Rules.');
+      const message = {
+        'permission-denied': 'Access denied. Check your account and the published Firestore rules.',
+        'unauthenticated': 'Sign in again to use cloud sync.',
+        'unavailable': 'Could not reach Firestore. Check your connection and retry.',
+        'not-found': 'Check that the default Firestore database exists for this project.'
+      }[code] || `Cloud sync failed (${code}).`;
+      updateSyncStatus('error', 'Sync Error', message);
+      showToast(message);
     }
 
     async function saveSettingsToCloud(settings) {
@@ -1183,47 +1211,86 @@
       if (isRemote && Date.now() - lastLocalWriteTime > 2000) showToast('Live update synced');
     }
 
+    let syncInProgress = false;
+    let listening = false;
+
     async function forceCloudSync() {
-      if (!firestoreDb) return showToast('Firebase unavailable');
-      updateSyncStatus('syncing', 'Force Syncing...');
+      if (!firestoreDb) return showToast(syncProblem);
+      if (!firebase.auth().currentUser) return showToast('Sign in again to use cloud sync.');
+      if (syncInProgress) return;
+      await syncWithServer(true);
+    }
+
+    async function syncWithServer(manual) {
+      syncInProgress = true;
+      byId('forceSyncButton').disabled = true;
+      updateSyncStatus('syncing', 'Syncing...', 'Connecting to Firestore…');
       try {
-        const fetchRef = (ref) => ref.get({ source: 'server' }).catch(() => ref.get());
-        const [sSnap, cSnap, qSnap] = await Promise.all([
-          fetchRef(firestoreDb.collection('quotepro_settings').doc('main')),
-          fetchRef(firestoreDb.collection('quotepro_customers')),
-          fetchRef(firestoreDb.collection('quotepro_quotations'))
+        const settings = firestoreDb.collection('quotepro_settings').doc('main');
+        const customers = firestoreDb.collection('quotepro_customers');
+        const quotations = firestoreDb.collection('quotepro_quotations');
+        const server = { source: 'server' };
+        const [s, c, q] = await Promise.all([
+          settings.get(server),
+          (manual ? customers : customers.limit(1)).get(server),
+          (manual ? quotations : quotations.limit(1)).get(server)
         ]);
-        if (sSnap.exists) db.settings = { ...createDefaultSettings(), ...sSnap.data() }; else await saveSettingsToCloud(db.settings);
-        if (!cSnap.empty) db.customers = cSnap.docs.map((d) => d.data()).sort((a, b) => b.id - a.id); else for (const c of db.customers) await saveCustomerToCloud(c);
-        if (!qSnap.empty) db.quotations = qSnap.docs.map((d) => d.data()).sort((a, b) => b.id - a.id); else for (const q of db.quotations) await saveQuotationToCloud(q);
-        saveLocalDatabase(db);
-        if (byId('view-settings').classList.contains('active')) populateSettingsForm();
-        refreshActiveViews(false);
-        updateSyncStatus('ok', 'Live Sync', `Synced ${new Date().toLocaleTimeString()} (${db.quotations.length} quotes)`);
-        showToast('Cloud sync complete!');
-      } catch (err) { handleFirestoreError(err); showToast('Sync failed'); }
+
+        // Wait for the first upload before an empty snapshot can replace device records.
+        if (canSeedCloud && !s.exists && c.empty && q.empty) {
+          const batch = firestoreDb.batch();
+          batch.set(settings, await prepareSettingsForCloud(db.settings));
+          for (const customer of db.customers) batch.set(customers.doc(String(customer.id)), cloneData(customer));
+          for (const quote of db.quotations) batch.set(quotations.doc(String(quote.id)), await prepareQuoteForCloud(quote));
+          await batch.commit();
+        } else if (manual) {
+          if (s.exists) db.settings = { ...createDefaultSettings(), ...s.data() };
+          db.customers = c.docs.map((d) => d.data()).sort((a, b) => b.id - a.id);
+          db.quotations = q.docs.map((d) => d.data()).sort((a, b) => b.id - a.id);
+          saveLocalDatabase(db);
+          if (byId('view-settings').classList.contains('active')) populateSettingsForm();
+          refreshActiveViews(false);
+        }
+        canSeedCloud = false;
+        if (!listening) subscribeToCloud();
+        if (manual) {
+          updateSyncStatus('ok', 'Live Sync', `Synced ${new Date().toLocaleTimeString()} (${db.quotations.length} quotes)`);
+          showToast('Cloud sync complete!');
+        }
+      } catch (err) {
+        handleFirestoreError(err);
+      } finally {
+        syncInProgress = false;
+        byId('forceSyncButton').disabled = false;
+      }
     }
 
     function startCloudSync() {
-      if (!firestoreDb) return updateSyncStatus('error', 'Offline', 'Using LocalStorage');
-      updateSyncStatus('syncing', 'Connecting...');
-      Promise.all([
-        firestoreDb.collection('quotepro_settings').doc('main').get(),
-        firestoreDb.collection('quotepro_customers').limit(1).get(),
-        firestoreDb.collection('quotepro_quotations').limit(1).get()
-      ]).then(async ([s, c, q]) => {
-        if (!s.exists && c.empty && q.empty && !hasSeededCloud) {
-          hasSeededCloud = true;
-          const batch = firestoreDb.batch();
-          batch.set(firestoreDb.collection('quotepro_settings').doc('main'), await prepareSettingsForCloud(db.settings));
-          db.customers.forEach((cust) => batch.set(firestoreDb.collection('quotepro_customers').doc(String(cust.id)), cloneData(cust)));
-          for (const quote of db.quotations) batch.set(firestoreDb.collection('quotepro_quotations').doc(String(quote.id)), await prepareQuoteForCloud(quote));
-          await batch.commit();
+      if (!firestoreDb) {
+        byId('forceSyncButton').disabled = true;
+        return updateSyncStatus('error', FIREBASE_CONFIG ? 'Sync Error' : 'Local mode', syncProblem);
+      }
+      // The embedded app restores the signed-in user's Firebase session asynchronously.
+      byId('forceSyncButton').disabled = true;
+      firebase.auth().onAuthStateChanged((user) => {
+        if (!user) {
+          byId('forceSyncButton').disabled = true;
+          updateSyncStatus('error', 'Sign-in required', 'Sign in again to connect to Firestore.');
+          return;
         }
-      }).catch(handleFirestoreError);
+        if (!syncInProgress && !listening) syncWithServer(false);
+      }, handleFirestoreError);
+      window.addEventListener('online', () => {
+        if (firebase.auth().currentUser && !syncInProgress && !listening) syncWithServer(false);
+      });
+    }
 
+    function subscribeToCloud() {
+      listening = true;
       let initS = true, initC = true, initQ = true;
-      firestoreDb.collection('quotepro_settings').doc('main').onSnapshot((snap) => {
+      const options = { includeMetadataChanges: true };
+      firestoreDb.collection('quotepro_settings').doc('main').onSnapshot(options, (snap) => {
+        if (snap.metadata.fromCache) return;
         updateSyncStatus('ok', 'Live Sync', `Connected (${db.quotations.length} quotes)`);
         if (snap.exists) {
           db.settings = { ...createDefaultSettings(), ...snap.data() };
@@ -1234,31 +1301,39 @@
         }
         initS = false;
       }, handleFirestoreError);
-      firestoreDb.collection('quotepro_customers').onSnapshot((snap) => {
+      firestoreDb.collection('quotepro_customers').onSnapshot(options, (snap) => {
+        if (snap.metadata.fromCache) return;
         updateSyncStatus('ok', 'Live Sync');
-        if (!snap.empty || !snap.metadata.fromCache) {
-          db.customers = snap.docs.map((d) => d.data()).sort((a, b) => b.id - a.id);
-          saveLocalDatabase(db);
-          refreshActiveViews(!initC && !snap.metadata.hasPendingWrites);
-        }
+        db.customers = snap.docs.map((d) => d.data()).sort((a, b) => b.id - a.id);
+        saveLocalDatabase(db);
+        refreshActiveViews(!initC && !snap.metadata.hasPendingWrites);
         initC = false;
       }, handleFirestoreError);
-      firestoreDb.collection('quotepro_quotations').onSnapshot((snap) => {
+      firestoreDb.collection('quotepro_quotations').onSnapshot(options, (snap) => {
+        if (snap.metadata.fromCache) return;
         updateSyncStatus('ok', 'Live Sync', `Connected (${snap.size} quotes synced)`);
-        if (!snap.empty || !snap.metadata.fromCache) {
-          db.quotations = snap.docs.map((d) => d.data()).sort((a, b) => b.id - a.id);
-          saveLocalDatabase(db);
-          refreshActiveViews(!initQ && !snap.metadata.hasPendingWrites);
-        }
+        db.quotations = snap.docs.map((d) => d.data()).sort((a, b) => b.id - a.id);
+        saveLocalDatabase(db);
+        refreshActiveViews(!initQ && !snap.metadata.hasPendingWrites);
         initQ = false;
       }, handleFirestoreError);
     }
 
+    function exportDeviceBackup() {
+      const original = localStorage.getItem(DEVICE_KEY);
+      if (!original) return showToast('No pre-sync backup on this device.');
+      downloadBackup(original, 'PreSync');
+    }
+
     function exportFullBackup() {
-      const url = URL.createObjectURL(new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' }));
+      downloadBackup(JSON.stringify(db, null, 2), 'Backup');
+    }
+
+    function downloadBackup(data, label) {
+      const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
       const a = document.createElement('a');
       a.href = url;
-      a.download = `QuotePro_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `QuotePro_${label}_${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
