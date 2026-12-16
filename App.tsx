@@ -186,8 +186,14 @@ function AppShell() {
     if (!frameReady) return;
     const child = frameRef.current?.contentWindow as LegacyWindow | null;
     if (!child) return;
-    if (view === "generator") child.openNewQuotation?.();
-    else child.switchView?.(view);
+    if (view === "generator") {
+      // Edit already opened and populated the form before requesting /create.
+      if (!child.document.getElementById("view-generator")?.classList.contains("active")) {
+        child.openNewQuotation?.();
+      }
+    } else {
+      child.switchView?.(view);
+    }
   }, [frameReady, location.pathname, view]);
 
   useEffect(() => {
