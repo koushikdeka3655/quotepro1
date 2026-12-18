@@ -117,3 +117,19 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.rules-panel { flex: 1 1 auto; min-height: 0; overflow: auto; margin: 20px; padding: clamp(18px, 3vw, 32px); max-width: 1000px; background: white; border: 1px solid #e1e7f0; border-radius: 16px; color: #34445b; }
+.rules-heading, .rules-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rules-heading h2 { margin: 0; font-size: 22px; color: #1b293e; }
+.rules-heading p, .rules-note { color: #69788c; font-size: 13px; }
+.rules-heading p { margin: 4px 0 0; }
+.rules-panel > p { line-height: 1.55; }
+.rules-actions { margin: 16px 0; }
+.rules-secondary { border: 1px solid #d5deeb; border-radius: 8px; padding: 9px 13px; background: #fff; color: #30415c; font-weight: 600; cursor: pointer; }
+.rules-panel button:disabled { opacity: .55; cursor: not-allowed; }
+.rules-label { display: block; margin: 14px 0 7px; font-size: 13px; font-weight: 650; }
+.rules-source { display: block; width: 100%; min-height: 310px; resize: vertical; border: 1px solid #cbd5e4; border-radius: 9px; padding: 14px; font: 13px/1.55 Consolas, monospace; color: #20314b; background: #f8fafc; margin-bottom: 12px; tab-size: 2; }
+.rules-review { display: flex; align-items: flex-start; gap: 9px; margin-top: 18px; font-size: 13px; line-height: 1.5; }
+.rules-review input { margin-top: 3px; }
+.rules-message { color: #176448; font-size: 13px; }
+.rules-panel .form-error { font-size: 13px; }

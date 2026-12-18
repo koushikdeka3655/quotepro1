@@ -12,11 +12,13 @@ import {
   LogOut,
   Menu,
   Settings2,
+  ShieldCheck,
   Users,
   X,
 } from "lucide-react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import type { Auth } from "firebase/auth";
+import RulesManager from "./RulesManager";
 
 const firebaseConfig: FirebaseOptions = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY?.trim(),
@@ -46,7 +48,7 @@ if (cloudEnabled) {
   firebaseAuth = getAuth(app);
 }
 
-type AppView = "dashboard" | "generator" | "quotations" | "preview" | "customers" | "settings";
+type AppView = "dashboard" | "generator" | "quotations" | "preview" | "customers" | "settings" | "rules";
 
 const routeForView: Record<AppView, string> = {
   dashboard: "/dashboard",
@@ -55,6 +57,7 @@ const routeForView: Record<AppView, string> = {
   preview: "/preview",
   customers: "/customers",
   settings: "/settings",
+  rules: "/firebase-rules",
 };
 
 const viewForRoute: Record<string, AppView> = {
@@ -64,6 +67,7 @@ const viewForRoute: Record<string, AppView> = {
   "/preview": "preview",
   "/customers": "customers",
   "/settings": "settings",
+  "/firebase-rules": "rules",
 };
 
 const navItems = [
@@ -71,6 +75,7 @@ const navItems = [
   { to: "/quotations", view: "quotations" as const, label: "Quotations", Icon: FileText },
   { to: "/customers", view: "customers" as const, label: "Customers", Icon: Users },
   { to: "/settings", view: "settings" as const, label: "Formats & sync", Icon: Settings2 },
+  { to: "/firebase-rules", view: "rules" as const, label: "Firebase rules", Icon: ShieldCheck },
 ];
 
 const routeTitles: Record<AppView, { title: string; eyebrow: string }> = {
@@ -80,6 +85,7 @@ const routeTitles: Record<AppView, { title: string; eyebrow: string }> = {
   preview: { title: "Document preview", eyebrow: "Review, print, and share" },
   customers: { title: "Customers", eyebrow: "Keep client details close at hand" },
   settings: { title: "Formats & sync", eyebrow: "Customize documents and data" },
+  rules: { title: "Firebase rules", eyebrow: "Manage Firestore security" },
 };
 
 type LegacyWindow = Window & {
@@ -183,7 +189,7 @@ function AppShell() {
   }, [location.pathname, navigate]);
 
   useEffect(() => {
-    if (!frameReady) return;
+    if (!frameReady || view === "rules") return;
     const child = frameRef.current?.contentWindow as LegacyWindow | null;
     if (!child) return;
     if (view === "generator") {
@@ -199,6 +205,7 @@ function AppShell() {
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== frameRef.current?.contentWindow) return;
+      if (window.location.pathname === "/firebase-rules") return;
       if (event.data?.source !== "quotepro-legacy") return;
       if (event.data.type === "sync" && cloudEnabled) {
         const state = event.data.state;
@@ -269,7 +276,8 @@ function AppShell() {
           </div>
         </header>
 
-        <section className="workspace-frame" aria-label={`${page.title} workspace`}>
+        {view === "rules" && <RulesManager config={firebaseConfig} />}
+        <section className="workspace-frame" style={view === "rules" ? { display: "none" } : undefined} aria-label={`${page.title} workspace`}>
           {!frameReady && <div className="frame-loading" role="status"><LoaderCircle size={22} className="spin" /><span>Loading your workspace…</span></div>}
           <iframe
             ref={frameRef}

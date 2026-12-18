@@ -61,6 +61,14 @@ firebase deploy --only firestore:rules
 
 Alternatively, paste `firestore.rules` into **Firebase Console → Firestore Database → Rules** and publish.
 
+## Firestore rules editor
+
+Open **Firebase rules** in the sidebar and connect a Google account with Firebase Rules IAM permissions for the configured project. The editor loads the published rules for the default Firestore database. Edit the source, validate it, review the changes and select **Publish rules**. Firebase applies published rules to requests from all apps using that database. Propagation can take several minutes.
+
+Google sign-in must be enabled in Firebase Authentication, and the website hostname must be listed under Authentication → Settings → Authorized domains. The Google account needs permission to read and publish Firebase Rules. Its OAuth access token is held in memory for the editor session. Disconnect or leave the page to discard it. Validation creates an unpublished ruleset. The editor checks for a newer release before publishing and can restore the previous draft during the session.
+
+The editor manages Firestore rules only. Realtime Database and Storage rules are outside its scope. Keep a copy of your rules in source control and review access restrictions before publishing.
+
 ## Type check and production build
 
 ```sh
